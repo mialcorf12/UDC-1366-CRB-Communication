@@ -10,8 +10,8 @@
 		<name>AuraDefinitionBundle</name>
 	</types>
 	<types>
-		<members>apis_udesign_cloud</members>
-		<members>udesign_cloud</members>
+		<members>apis_qa_udesign_cloud</members>
+		<members>qa_udesign_cloud</members>
 		<name>CspTrustedSite</name>
 	</types>
 	<types>
