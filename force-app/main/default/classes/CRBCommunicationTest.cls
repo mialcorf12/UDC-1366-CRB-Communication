@@ -237,6 +237,11 @@ private class CRBCommunicationTest
         System.assertEquals('616614', config.caseId);
         System.assertNotEquals(null, config.patientId);
         System.assertNotEquals(null, config.apiBaseUrl);
+        System.assertEquals('https://crb-widget.internal', config.apiBaseUrl, 'apiBaseUrl stays the proxy placeholder');
+        System.assertEquals(CRBCommunication.DIRECT_UPLOAD_DOMAIN, config.uploadBaseUrl, 'Real gateway host for direct uploads');
+        System.assert(config.uploadBaseUrl.startsWith('https://'), 'Direct uploads must be https');
+        System.assertEquals(CRBCommunication.FILES_CDN_DOMAIN, config.filesBaseUrl, 'CloudFront host for direct file downloads');
+        System.assert(config.filesBaseUrl.startsWith('https://'), 'Direct file downloads must be https');
     }
 
     // ---- proxyApiRequest ----------------------------------------------------
@@ -653,5 +658,83 @@ private class CRBCommunicationTest
         System.assertEquals(200, r.statusCode);
         System.assertEquals(EncodingUtil.base64Encode(PNG_BYTES), r.bodyBase64);
         System.assertEquals(null, r.body);
+    }
+
+    // ---- direct attachment upload (UDC-6077) --------------------------------
+    // Large files skip the proxy: the browser POSTs them to the gateway's open authn route.
+    // Through the proxy only the small authenticated "create upload session" call is made.
+
+    private static String sessionJson(String path)
+    {
+        String files = '{"files":[{"name":"scan.stl","mime_type":"model/stl","size_bytes":1276449,"sha256":"'
+            + '0'.repeat(64) + '"}]}';
+        return System.JSON.serialize(new Map<String, Object>{
+            'method' => 'POST',
+            'path' => path,
+            'body' => files
+        });
+    }
+
+    @isTest
+    static void testProxyApiRequest_createsUploadSessionForOwnCase()
+    {
+        Id orderId = createTestOrder();
+        ProxyMock mock = new ProxyMock();
+        Test.setMock(HttpCalloutMock.class, mock);
+        CRBCommunication.WidgetConfig c = CRBCommunication.getWidgetConfig(orderId);
+        String path = attachmentsPath(c) + 'sessions/';
+
+        Test.startTest();
+        CRBCommunication.ProxyResponse r = CRBCommunication.proxyApiRequest(orderId, sessionJson(path), null);
+        Test.stopTest();
+
+        System.assertEquals(200, r.statusCode);
+        HttpRequest sent = mock.lastTo('/attachments/sessions/');
+        System.assertNotEquals(null, sent, 'The session call must reach the gateway');
+        System.assertEquals('POST', sent.getMethod());
+        System.assertEquals('https://apis.qa.aligneroem.com' + path, sent.getEndpoint());
+        System.assertEquals('application/json', sent.getHeader('Content-Type'));
+        System.assert(sent.getBody().contains('"sha256"'), 'The declared files must be forwarded');
+        System.assertNotEquals(null, sent.getHeader('Authorization'), 'Session creation is the authenticated call');
+        System.assertEquals('SFDC', sent.getHeader('X-Client-App'));
+        System.assertEquals(UserInfo.getUserEmail(), sent.getHeader('X-User-Email'), 'Uploader identity for orchestration');
+    }
+
+    @isTest
+    static void testProxyApiRequest_rejectsUploadSessionForAnotherCase()
+    {
+        Id orderId = createTestOrder();
+        ProxyMock mock = new ProxyMock();
+        Test.setMock(HttpCalloutMock.class, mock);
+        CRBCommunication.WidgetConfig c = CRBCommunication.getWidgetConfig(orderId);
+        String otherCase = '/shared/v1/org/' + c.orgId + '/orchestration/patients/' + c.patientId + '/txplans/999999/attachments/sessions/';
+        String otherOrg = '/shared/v1/org/999999/orchestration/patients/' + c.patientId + '/txplans/' + c.caseId + '/attachments/sessions/';
+
+        Test.startTest();
+        assertRejected(orderId, sessionJson(otherCase), null);
+        assertRejected(orderId, sessionJson(otherOrg), null);
+        Test.stopTest();
+
+        System.assertEquals(0, mock.seen.size(), 'No callout may leave for another record');
+    }
+
+    @isTest
+    static void testProxyApiRequest_directUploadRouteStaysClosedThroughProxy()
+    {
+        Id orderId = createTestOrder();
+        ProxyMock mock = new ProxyMock();
+        Test.setMock(HttpCalloutMock.class, mock);
+        CRBCommunication.WidgetConfig c = CRBCommunication.getWidgetConfig(orderId);
+        // The open authn route is called by the browser only. If it ever went through the proxy
+        // it would carry the bearer token to a route that is meant to be reached without one.
+        String authn = '/file-mgmt/v1/authn/org/' + c.orgId + '/patients/' + c.patientId + '/txplans/' + c.caseId + '/attachments/?t=abc&index=0';
+
+        Test.startTest();
+        assertRejected(orderId, uploadJson(authn), EncodingUtil.base64Encode(Blob.valueOf('abc')));
+        assertRejected(orderId, requestJson('POST', authn), null);
+        assertRejected(orderId, requestJson('POST', 'https://apis.qa.udesign.cloud' + authn), null);
+        Test.stopTest();
+
+        System.assertEquals(0, mock.seen.size(), 'No callout may leave for the authn route');
     }
 }

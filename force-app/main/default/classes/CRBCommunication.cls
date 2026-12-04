@@ -8,6 +8,16 @@ global class CRBCommunication
         new Url(API_DOMAIN).getHost().toLowerCase(),
         'apis.qa.udesign.cloud'
     };
+    // Real gateway host the BROWSER calls directly for large attachment uploads (the Apex proxy
+    // caps a request at ~4 MB) and for attachment / Rx downloads (authorized by the ?t= ticket
+    // only; the M2M bearer must not be sent). Must have a CSP Trusted Site (connect-src) and
+    // gateway CORS for the Salesforce origins. Extend per environment.
+    @TestVisible private static final String DIRECT_UPLOAD_DOMAIN = 'https://apis.qa.udesign.cloud';
+    // CloudFront host of the signed file URLs (Rx / refinement PDFs, message attachments). The
+    // browser GETs them directly; the signature in the query is the only credential. Needs a CSP
+    // Trusted Site (connect-src, img-src) and CloudFront CORS for the Salesforce origins.
+    // Extend per environment.
+    @TestVisible private static final String FILES_CDN_DOMAIN = 'https://files.qa.udesign.cloud';
 
     @AuraEnabled
     public static CaseMessagesResult getMessagesFromApi(Id recordId)
@@ -43,6 +53,12 @@ global class CRBCommunication
      * placeholder — widget.js only uses it to build path strings; the actual
      * network call never leaves the page (see proxyApiRequest / host.html's
      * fetch() override), so no real domain is needed here.
+     *
+     * uploadBaseUrl is the exception: it is the real gateway host the browser
+     * POSTs large attachments to directly (open authn route, authorised by a
+     * short-lived upload session token), bypassing the proxy's size cap.
+     * filesBaseUrl is the CloudFront host of the signed file URLs the browser
+     * downloads directly.
      */
     @AuraEnabled
     public static WidgetConfig getWidgetConfig(Id recordId)
@@ -53,6 +69,8 @@ global class CRBCommunication
         config.patientId = String.valueOf(ids.patientId);
         config.caseId = String.valueOf(ids.caseId);
         config.apiBaseUrl = 'https://crb-widget.internal';
+        config.uploadBaseUrl = DIRECT_UPLOAD_DOMAIN;
+        config.filesBaseUrl = FILES_CDN_DOMAIN;
         return config;
     }
 
@@ -734,6 +752,8 @@ global class CRBCommunication
         @AuraEnabled public String patientId;
         @AuraEnabled public String caseId;
         @AuraEnabled public String apiBaseUrl;
+        @AuraEnabled public String uploadBaseUrl;
+        @AuraEnabled public String filesBaseUrl;
     }
 
     public class CaseMessagesResult {

@@ -4,6 +4,8 @@
 
     <aura:attribute name="recordId" type="String" />
     <aura:attribute name="apiBaseUrl" type="String" />
+    <aura:attribute name="uploadBaseUrl" type="String" />
+    <aura:attribute name="filesBaseUrl" type="String" />
     <aura:attribute name="orgId" type="String" />
     <aura:attribute name="patientId" type="String" />
     <aura:attribute name="caseId" type="String" />

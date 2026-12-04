@@ -38,6 +38,8 @@
             component.set("v.patientId", config.patientId);
             component.set("v.caseId", config.caseId);
             component.set("v.apiBaseUrl", config.apiBaseUrl);
+            component.set("v.uploadBaseUrl", config.uploadBaseUrl);
+            component.set("v.filesBaseUrl", config.filesBaseUrl);
             component.set("v.configReady", true);
             helper.sendConfigWhenReady(component);
         });
@@ -57,7 +59,9 @@
             orgId: component.get("v.orgId"),
             patientId: component.get("v.patientId"),
             caseId: component.get("v.caseId"),
-            apiBaseUrl: component.get("v.apiBaseUrl")
+            apiBaseUrl: component.get("v.apiBaseUrl"),
+            uploadBaseUrl: component.get("v.uploadBaseUrl"),
+            filesBaseUrl: component.get("v.filesBaseUrl")
         }, targetOrigin || window.location.origin);
     },
 
